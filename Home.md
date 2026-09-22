@@ -28,12 +28,14 @@ Ion Torrent, Nanopore and PacBio reads, and with assemblies; inputs may be gzipp
 ```bash
 conda create -n mashID -c conda-forge -c bioconda python=3.12 mash=2.3 python-isal
 conda activate mashID
-pip install https://github.com/duceppemo/mashID/archive/refs/tags/v0.2.1.tar.gz
+pip install https://github.com/duceppemo/mashID/archive/refs/tags/v0.2.2.tar.gz
 mashID_download_db mycobacteriaceae
 mashID -i /path/to/reads -o results
 ```
 
 ## How it works
+
+<p align="center"><img src="https://raw.githubusercontent.com/duceppemo/mashID/master/docs/images/workflow_v3.svg" alt="mashID workflow" width="760"></p>
 
 1. Input files are grouped into samples by name; R1/R2 pairs and multi-lane files belong to one sample.
 2. Reads and bases are counted (pure Python, optionally accelerated by `python-isal`).
