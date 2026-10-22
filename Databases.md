@@ -77,7 +77,7 @@ assembly report (`--annotate --assembly-report`) or a curated `--metadata` table
 
 | Database | Built | Source and filters | Known issues |
 | --- | --- | --- | --- |
-| `mycobacteriaceae` | 2026-09-22 | `scripts/build_taxon_db.sh`: all 16,189 GenBank assemblies of taxon 1762 (atypical excluded) via NCBI Datasets, binned by species from the assembly report, dereplicated per species at Mash distance 0.001 with Assembly-dereplicator 0.3.2 (*M. tuberculosis*: 211 of 8722 kept), references < 100 kb excluded, sketched k=21, s=10000. 3534 references; names and TaxIDs from the assembly report, strain text removed. | `--check` reports one species under two genus spellings (`[Mycobacterium] chelonae`, NCBI's own naming). MTBC members are not separable (see Interpreting results). Two references are mislabelled at NCBI and are corrected in `curation/label_corrections.tsv`: `GCA_013697125.1` ("Mycobacterium canetti") is *M. tuberculosis* variant *bovis*, and `GCA_025822535.1` ("Mycolicibacterium goodii") is *M. wolinskyi*. Databases downloaded before this was found carry the deposited names; apply the corrections with `scripts/apply_label_corrections.py`. |
+| `mycobacteriaceae` | 2026-09-22 | `scripts/build_taxon_db.sh`: all 16,189 GenBank assemblies of taxon 1762 (atypical excluded) via NCBI Datasets, binned by species from the assembly report, dereplicated per species at Mash distance 0.001 with Assembly-dereplicator 0.3.2 (*M. tuberculosis*: 211 of 8722 kept), references < 100 kb excluded, sketched k=21, s=10000. 3534 references; names and TaxIDs from the assembly report, strain text removed. | `--check` reports one species under two genus spellings (`[Mycobacterium] chelonae`, NCBI's own naming). MTBC members are not separable (see Interpreting results). Two references are mislabelled at NCBI and are corrected in `curation/label_corrections.tsv`: `GCA_013697125.1` ("Mycobacterium canetti") is *M. tuberculosis* variant *bovis*, and `GCA_025822535.1` ("Mycolicibacterium goodii") is *M. wolinskyi*. Databases downloaded before this was found carry the deposited names; re-run `mashID_download_db mycobacteriaceae`, which fetches the corrected sidecars and leaves the 284 MB sketch alone. (`scripts/apply_label_corrections.py` is for a database you built yourself.) |
 | `mycobacteriaceae-2025` | 2025-02-20 | All NCBI assemblies of taxon 1762 from the datasets web table (26,101), renamed and binned by the species in the first header, dereplicated per species at Mash distance 0.001 with Assembly-dereplicator 0.3.2, sketched k=21, s=1000. 3309 references. | Seven references < 100 kb; names parsed from headers, so genus synonyms are not merged; no TaxIDs; s=1000 gives identities in steps of 0.001. Superseded by `mycobacteriaceae`. |
 | `listeria` | 2026-09-22 | `scripts/build_taxon_db.sh` with `ASSEMBLY_SOURCE=RefSeq` and taxon 1637: all 7453 RefSeq assemblies (atypical excluded; GenBank's 79,000 are mostly redundant *L. monocytogenes*), binned by species from the assembly report, dereplicated per species at Mash distance 0.001 (*L. monocytogenes*: 892 kept), references < 100 kb excluded, sketched k=21, s=10000. 1441 references with NCBI names and TaxIDs. | `--check` reports no issues. Validated on Nanopore *L. ivanovii* subsp. *londoniensis* and *L. monocytogenes* reads and an assembly. |
 | `listeria-2025` | 2025-02-18 | All NCBI *Listeria* assemblies, dereplicated as above. | Names parsed from headers; no TaxIDs. Superseded by `listeria`. |
@@ -149,27 +149,65 @@ scripts/reannotate_summary.py /path/to/results --dry-run   # then without --dry-
 ```
 
 rebuilds their summary files from the per-sample tables and the current sidecars, which is also how
-to apply a corrected organism name to results that predate the correction. Names are compared as
-organisms, not as strings, so `Genus sp.` placeholders and the
-same epithet under two genera (*Mycobacterium*/*Mycobacteroides abscessus*) are not reported as
-conflicts.
+to apply a corrected organism name to results that predate the correction.
 
-A name and a rank below it *are* reported, which is two thirds of the rows for `mycobacteriaceae`
-(1306 of 1993). Some of those pairs are the most important thing the table has to say —
-*M. tuberculosis* against *M. tuberculosis* variant *bovis* is the second row above — while others
-are merely redundant, such as *Mycobacteroides abscessus* against *M. abscessus* subsp. *abscessus*.
-The two are the same shape and cannot be told apart without a taxonomy, so both are kept: a
-redundant line in a note costs little, and suppressing the shape would hide the bovis case.
+### Which names count as different organisms
+
+Names are compared as taxonomic claims, not as strings. A name is read as a chain of ranks, and a
+pair is reported only when the two chains genuinely disagree:
+
+| Pair | Reported | Why |
+| --- | --- | --- |
+| *Mycolicibacterium goodii* / *M. wolinskyi* | yes | two species |
+| *M. tuberculosis* / *M. tuberculosis* variant *bovis* | yes | NCBI uses `variant` where it used to use species: *M. bovis*, *M. africanum*, *M. microti* and *M. caprae* are all "variants" now, and they are what a reader still means by different organisms |
+| *Mycobacteroides abscessus* subsp. *abscessus* / subsp. *massiliense* | yes | two subspecies of one species disagree with each other |
+| *Mycobacterium avium* / *M. avium* subsp. *hominissuis* | no | one is the other at a finer rank; a sample that is the subspecies is also, correctly, the species |
+| *Mycobacterium abscessus* / *Mycobacteroides abscessus* | no | a renamed genus, not a second organism |
+| *Escherichia coli* / *E. coli* O157:H7 | no | a strain designation below the species |
+| *Mycobacterium fortuitum* / *Mycobacterium* sp. | no | `Genus sp.` claims no species, so it contradicts none |
+| `[Mycobacterium] chelonae` / *Mycobacterium chelonae* | no | brackets, `Candidatus` and letter case are notation, not taxonomy |
+
+Letting a species pair with its own subspecies was two fifths of the rows of the `mycobacteriaceae`
+table (767 of 1,993) and the two commonest notes the database produced — "*M. avium* subsp.
+*hominissuis* not separable from *M. avium*" and the *abscessus* equivalent — neither of which tells
+anyone anything. Reading the ranks instead leaves 1,226 rows over 313 references rather than 945,
+and keeps every pair that matters, the whole *M. tuberculosis* complex among them.
+
+The suppression is symmetric: a call of *M. avium* is not told it could be *M. avium* subsp. *avium*
+either. That direction is a statement about resolution rather than about a competing organism —
+mashID calls species, and a reference named only to species cannot place a sample below it — and
+keeping it would have left most of the noise in place, since the plain species name is the one most
+references carry.
+
+The rule is applied both when the table is written and when a note is built from it, so a table
+produced by an earlier version, or by hand, cannot reintroduce those rows.
+
+These are still names being compared, not a taxonomy, and two cases cannot be settled from the
+strings alone:
+
+- **The same epithet under two genera is read as a rename.** For bacteria within
+  `--confusable-distance` that is almost always right — two genera really 99.5% identical are one
+  renamed taxon — but it is an assumption, and it is wrong wherever the first word is not a genus.
+  In `refseq_viral`, where the first word is a host or a place, *Aeromonas phage D3* and
+  *Pseudomonas phage D3*, or *Wuhan* and *Xingshan cricket virus*, are read as one organism. It also
+  blinds the mislabel use below to a genome deposited under a homonym (*Camelimonas abortus* for
+  *Brucella abortus*).
+- **One taxon under NCBI's old and new spelling** — *Mycobacterium bovis* and *M. tuberculosis*
+  variant *bovis* — is reported as a conflict. The shipped `mycobacteriaceae` sidecar uses one
+  spelling throughout, but a database built from an older NCBI dump, or a hand-written correction,
+  can mix them. `make_mashID_db --check` lists such pairs; harmonise them with `--metadata`.
+
+### Cost, and reading the table for mislabels
 
 It is an all-pairs comparison, so cost grows with the square of the reference count: 3,534
-references of `mycobacteriaceae` take under two minutes and 850 MB and flag 945 references, but a
-database with hundreds of thousands of references is a different proposition. This is why it is a
-separate step rather than part of every build.
+references of `mycobacteriaceae` take under two minutes and 850 MB, but a database with hundreds of
+thousands of references is a different proposition. This is why it is a separate step rather than
+part of every build.
 
 Read the table top-down and it doubles as the sharpest mislabel detector available: a reference
 named for one species sitting a hair from another species' references is either a genuinely
 inseparable pair or a bad label. Both mislabelled `mycobacteriaceae` references were in the first 20
-of 2,102 rows, `GCA_025822535.1` at rank 4.
+of the 2,102 rows the table had before they were corrected, `GCA_025822535.1` at rank 4.
 
 ## Correcting a mislabelled reference
 
@@ -204,6 +242,9 @@ On an existing database, rewrite the sidecar and `bins.tsv` in place — no re-s
 scripts/apply_label_corrections.py curation/label_corrections.tsv \
     ~/.local/share/mashID/db/<db>.metadata.tsv <build_dir>/bins.tsv
 ```
+
+Add `--rank subspecies` or `--rank serovar` when the `bins.tsv` was binned below species, so the
+corrected row's bin keeps the rank the others have. A `<db>.confusable.tsv` can be a target too.
 
 `Identification` and `TaxID` are then correct. `Description` comes from the reference's own fasta
 header by way of the sketch, so it keeps the deposited name until the database is rebuilt.
